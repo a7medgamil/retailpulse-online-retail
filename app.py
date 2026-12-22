@@ -223,7 +223,7 @@ def format_gbp(val: float) -> str:
 # ---------------------------------------------------------------------------
 @st.cache_data(show_spinner="Loading dataset...")
 def load_cleaned_data(source: Path | object) -> pd.DataFrame:
-    df = pd.read_csv(source, parse_dates=["InvoiceDate"])
+    df = pd.read_csv(source, parse_dates=["InvoiceDate"], dtype={"StockCode": str})
     df["InvoiceDate"] = pd.to_datetime(df["InvoiceDate"])
     df["DateOnly"] = df["InvoiceDate"].dt.date
     df["CustomerID"] = df["CustomerID"].astype(str)
@@ -269,7 +269,7 @@ def main() -> None:
             st.stop()
 
     st.title("RetailPulse")
-    st.caption("Online retail analytics using the UCI dataset from December 2010 to December 2011")
+    st.caption("Online retail analytics using the UCI dataset from December 2010 to December 2011 · [Dataset source: UCI Online Retail](https://archive.ics.uci.edu/dataset/352/online+retail)")
     min_date = df["DateOnly"].min()
     max_date = df["DateOnly"].max()
     all_countries = sorted(df["Country"].dropna().unique().tolist())
@@ -326,10 +326,18 @@ def main() -> None:
     # All other transactional charts use both selections together.
     linked_country = st.session_state.linked_country
     linked_product = st.session_state.linked_product
+    # Use the most frequent description as the display name for each unique stock code.
+    product_labels = (df.groupby(["StockCode", "Description"], sort=True).size()
+                      .reset_index(name="Frequency")
+                      .sort_values(["Frequency", "Description"], ascending=[False, True])
+                      .drop_duplicates("StockCode").set_index("StockCode")["Description"].to_dict())
+    if linked_product is not None and linked_product not in product_labels:
+        clear_chart_dimension("product")
+        linked_product = None
     chart_base = df.loc[mask]
     product_data = chart_base if linked_country is None else chart_base[chart_base["Country"] == linked_country]
-    country_data = chart_base if linked_product is None else chart_base[chart_base["Description"] == linked_product]
-    dff = product_data if linked_product is None else product_data[product_data["Description"] == linked_product]
+    country_data = chart_base if linked_product is None else chart_base[chart_base["StockCode"] == linked_product]
+    dff = product_data if linked_product is None else product_data[product_data["StockCode"] == linked_product]
 
     with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
         if linked_country or linked_product:
@@ -337,7 +345,7 @@ def main() -> None:
             if linked_country:
                 selection_labels.append(f"Country {linked_country}")
             if linked_product:
-                selection_labels.append(f"Product {linked_product}")
+                selection_labels.append(f"Product {product_labels.get(linked_product, linked_product)} ({linked_product})")
             st.markdown("**Chart selection** " + " and ".join(escape(label) for label in selection_labels))
         else:
             st.caption("Click a country or product bar to filter the connected charts.")
@@ -350,7 +358,7 @@ def main() -> None:
     if linked_country:
         base_mask &= df["Country"] == linked_country
     if linked_product:
-        base_mask &= df["Description"] == linked_product
+        base_mask &= df["StockCode"] == linked_product
     df_window = df.loc[base_mask]
 
     if dff.empty:
@@ -498,42 +506,47 @@ def main() -> None:
             pc1, pc2 = st.columns([2.2, 1])
             with pc1:
                 st.markdown('<div class="section-heading">Product performance</div>', unsafe_allow_html=True)
-                st.markdown('<div class="section-caption">Click a bar to filter by product. Click another bar to change the selection.</div>', unsafe_allow_html=True)
+                st.markdown('<div class="section-caption">Ranked by unique stock code; the most frequent description is displayed. Click a bar to filter the dashboard.</div>', unsafe_allow_html=True)
             with pc2:
                 top_n_prod = st.slider("Products shown", min_value=5, max_value=20, value=10, key="top_n_prod")
 
             rank_by = st.segmented_control("Rank products by", ["TotalValue", "Units", "Orders"],
                                            format_func={"TotalValue": "Value (£)", "Units": "Units", "Orders": "Orders"}.get,
                                            default="TotalValue") or "TotalValue"
-            query = st.text_input("Find products", placeholder="Search product descriptions")
+            query = st.text_input("Find products", placeholder="Search product name or stock code")
             if linked_product:
                 st.button("Clear product selection", key="clear_product_selection", icon=":material/close:",
                           on_click=clear_chart_dimension, args=("product",))
-            matching = product_data[product_data["Description"].str.contains(query, case=False, regex=False, na=False)]
+            search_mask = (product_data["Description"].str.contains(query, case=False, regex=False, na=False)
+                           | product_data["StockCode"].str.contains(query, case=False, regex=False, na=False))
+            matching = product_data[product_data["StockCode"].isin(product_data.loc[search_mask, "StockCode"])]
             top_prod = (
-                matching.groupby("Description", as_index=False)
+                matching.groupby("StockCode", as_index=False)
                 .agg(TotalValue=("TotalPrice", "sum"), Units=("Quantity", "sum"), Orders=("InvoiceNo", "nunique"))
                 .sort_values(rank_by, ascending=False)
                 .head(top_n_prod)
                 .sort_values(rank_by, ascending=True)
             )
+            top_prod["Description"] = top_prod["StockCode"].map(product_labels).fillna(top_prod["StockCode"])
             fig_prod = px.bar(
                 top_prod,
                 x=rank_by,
-                y="Description",
+                y="StockCode",
                 orientation="h",
                 color=rank_by,
                 color_continuous_scale=["#B6DCD5", "#499D90", "#16766A"],
-                labels={"TotalValue": "Transaction value (£)", "Description": "Product", "Orders": "Orders", "Units": "Units"},
-                hover_data={"Units": ":,", "Orders": ":,", "TotalValue": ":,.2f"},
+                labels={"TotalValue": "Transaction value (£)", "StockCode": "Stock code", "Description": "Product", "Orders": "Orders", "Units": "Units"},
+                hover_data={"Description": True, "Units": ":,", "Orders": ":,", "TotalValue": ":,.2f"},
             )
             fig_prod.update_layout(showlegend=False, coloraxis_showscale=False)
             apply_chart_theme(fig_prod, height=max(350, len(top_prod) * 42 + 116), margin_t=20)
-            product_names = top_prod["Description"].tolist()
+            product_codes = top_prod["StockCode"].tolist()
+            product_names = [f"{product_labels.get(code, code)} ({code})" for code in product_codes]
             fig_prod.update_yaxes(
                 title_text="Product",
+                type="category",
                 tickmode="array",
-                tickvals=product_names,
+                tickvals=product_codes,
                 ticktext=["<br>".join(escape(part) for part in wrap(str(name), width=26)) for name in product_names],
                 showgrid=False,
             )
@@ -542,11 +555,17 @@ def main() -> None:
             if top_prod.empty:
                 st.info("No products match your search. Try a different description.")
             else:
-                show_linked_bar(fig_prod, dimension="product", alt="Interactive product ranking. Click a product bar to filter the dashboard.")
+                show_linked_bar(fig_prod, dimension="product", alt="Interactive product ranking by stock code. Click a product bar to filter the dashboard.")
+                with st.expander("Product ranking table"):
+                    st.dataframe(
+                        top_prod.sort_values(rank_by, ascending=False)[["StockCode", "Description", "TotalValue", "Units", "Orders"]],
+                        hide_index=True, width="stretch",
+                        column_config={"StockCode": "Stock code", "Description": "Product", "TotalValue": st.column_config.NumberColumn("Value (£)", format="£%.2f")},
+                    )
 
         if linked_product or not top_prod.empty:
             if linked_product:
-                best_row = {"Description": linked_product, "TotalValue": total_revenue, "Units": dff["Quantity"].sum()}
+                best_row = {"Description": f"{product_labels.get(linked_product, linked_product)} ({linked_product})", "TotalValue": total_revenue, "Units": dff["Quantity"].sum()}
                 summary_label = "is the selected product, with"
             else:
                 best_row = top_prod.iloc[-1]
@@ -715,6 +734,8 @@ def main() -> None:
             with st.container(border=True):
                 st.markdown(f'<div class="section-heading">Box plot of {VARIABLE_LABELS[selected_var]} by country</div>', unsafe_allow_html=True)
                 st.markdown('<div class="section-caption">Median, interquartile range, and wholesale outliers</div>', unsafe_allow_html=True)
+                zoom_box = st.toggle("Focus on typical values", value=True, key="box_focus",
+                                     help="Zooms the vertical axis only; the box statistics and outliers are calculated from the same sample.")
                 top5 = dff["Country"].value_counts().head(5).index.tolist()
                 b_df = sample_df[sample_df["Country"].isin(top5)]
                 fig_box = px.box(
@@ -737,6 +758,12 @@ def main() -> None:
                 fig_box.update_xaxes(tickangle=-25, tickmode="array", tickvals=top5)
                 fig_box.update_yaxes(tickprefix="£" if selected_var != "Quantity" else "", tickformat="~s", nticks=6)
                 fig_box.update_layout(margin=dict(b=92))
+                if zoom_box and not b_df.empty:
+                    low, high = b_df[selected_var].quantile([0.02, 0.98]).tolist()
+                    if np.isfinite(low) and np.isfinite(high) and high > low:
+                        padding = (high - low) * 0.08
+                        fig_box.update_yaxes(range=[low - padding, high + padding])
+                        st.caption("Axis focused on the central 96% of sampled values. Turn off the focus to view all outliers.")
                 show_chart(fig_box, alt="Distribution of the selected variable across the five largest countries by transaction count.")
 
         relationship_grid = st.grid(2, min_column_width=420, gap="small")
@@ -808,7 +835,7 @@ def main() -> None:
             with quality_metrics.cell():
                 st.markdown(render_kpi("Exact Duplicates", f"{audit['exact_duplicates']:,}", "Dropped during cleaning", "copy", "#FBF4E9", PALETTE["warm"]), unsafe_allow_html=True)
             with quality_metrics.cell():
-                st.markdown(render_kpi("Cancelled Flagged", f"{audit['cancelled_rows']:,}", "Retained for audit", "alert", "#F9EEEE", PALETTE["danger"]), unsafe_allow_html=True)
+                st.markdown(render_kpi("Cancelled Lines Retained", f"{audit['cancelled_kept_rows']:,}", f"{audit['cancelled_rows']:,} cancellation flags before cleaning", "alert", "#F9EEEE", PALETTE["danger"]), unsafe_allow_html=True)
 
             st.space("small")
 
@@ -860,7 +887,7 @@ def main() -> None:
                         <div class="insight-callout" style="margin-top:0.85rem;">
                             {ICONS['info']}
                             <div>
-                                <strong>Audit note:</strong> Cancelled orders and wholesale outliers are flagged and retained for comparison.
+                                <strong>Audit note:</strong> Valid cancelled lines and wholesale outliers remain available for comparison; invalid observations were removed.
                             </div>
                         </div>
                         """,
