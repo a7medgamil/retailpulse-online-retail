@@ -1,0 +1,10 @@
+.pip-temp/
+.pip-temp313/
+.streamlit/secrets.toml
+*.docx
+*.pdf
+Online Retail.xlsx
+__pycache__/
+.venv/
+venv/
+images/

@@ -1,0 +1,81 @@
+{
+  "raw_rows": 541909,
+  "raw_cols": 8,
+  "missing_before": {
+    "InvoiceNo": 0,
+    "StockCode": 0,
+    "Description": 1454,
+    "Quantity": 0,
+    "InvoiceDate": 0,
+    "UnitPrice": 0,
+    "CustomerID": 135080,
+    "Country": 0
+  },
+  "exact_duplicates": 5268,
+  "cancelled_rows": 9288,
+  "invalid_dates": 0,
+  "non_positive_quantity_rows": 10624,
+  "non_positive_price_rows": 2517,
+  "non_product_code_rows": 2916,
+  "outliers_completed": {
+    "Quantity": {
+      "q1": 1.0,
+      "q3": 12.0,
+      "iqr": 11.0,
+      "lower_fence": -15.5,
+      "upper_fence": 28.5,
+      "outlier_count": 26815,
+      "outlier_pct": 5.13
+    },
+    "UnitPrice": {
+      "q1": 1.25,
+      "q3": 4.13,
+      "iqr": 2.88,
+      "lower_fence": -3.07,
+      "upper_fence": 8.45,
+      "outlier_count": 35772,
+      "outlier_pct": 6.85
+    },
+    "TotalPrice": {
+      "q1": 3.9,
+      "q3": 17.7,
+      "iqr": 13.8,
+      "lower_fence": -16.8,
+      "upper_fence": 38.4,
+      "outlier_count": 41124,
+      "outlier_pct": 7.87
+    }
+  },
+  "cleaned_rows": 531236,
+  "cleaned_cols": 17,
+  "rows_removed": 10673,
+  "completed_rows": 522568,
+  "cancelled_kept_rows": 8668,
+  "guest_rows": 131580,
+  "unique_customers_known": 4362,
+  "unique_products": 3817,
+  "unique_countries": 38,
+  "date_min": "2010-12-01",
+  "date_max": "2011-12-09",
+  "completed_revenue_gbp": 10247905.13,
+  "cancelled_value_gbp": -475901.16,
+  "missing_after": {
+    "InvoiceNo": 0,
+    "StockCode": 0,
+    "Description": 0,
+    "Quantity": 0,
+    "InvoiceDate": 0,
+    "UnitPrice": 0,
+    "CustomerID": 0,
+    "Country": 0,
+    "IsCancelled": 0,
+    "TotalPrice": 0,
+    "OrderStatus": 0,
+    "YearMonth": 0,
+    "Date": 0,
+    "DayOfWeek": 0,
+    "Hour": 0,
+    "RegionGroup": 0,
+    "IsOutlier": 0
+  }
+}
